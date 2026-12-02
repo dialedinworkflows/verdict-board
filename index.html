@@ -13,7 +13,7 @@
 .pad{padding:12px 16px}.mut{color:var(--mut)}.sm{font-size:13px;line-height:18px}
 .sec{border-top:2px solid var(--ink);margin:16px 16px 0;padding-top:10px;font-size:18px;font-style:italic}
 .sec.g{border-top-color:var(--grn)}.sec.a{border-top-color:var(--amb)}
-.row{margin:0 16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row{margin:0 16px;padding:10px 0;border-bottom:1px solid var(--line)}.row.hl{outline:3px solid var(--amb);border-radius:8px;background:rgba(163,95,0,0.10)}
 .t{font-size:17px;line-height:24px}.t a{color:var(--lnk);font-weight:bold}.t b{font-weight:bold}
 .l{font-size:15px;line-height:21px}
 .pill{display:inline-block;border-radius:10px;padding:0 8px;font-size:12px;line-height:20px;font-weight:bold;color:#fff;white-space:nowrap;margin-right:4px}
@@ -45,7 +45,7 @@ select,input{font:inherit;font-size:16px;padding:8px;border:1px solid var(--line
 <div id="board" style="display:none">
  <div class="pad"><div class="l mut">All gated rows with no Danny Verdict set. Gate-recommended BIDs sort to the top with a green chip. A passed letting is a CHASE (PURSUIT), never an auto-close.</div>
  <div class="l" style="margin-top:6px"><b id="count"></b></div>
- <input id="filter" placeholder="Filter: title, state, county, owner, company, status" style="margin-top:8px"/>
+ <input id="filter" placeholder="Filter: id, Dodge no., title, state, county, owner, company, status" style="margin-top:8px"/>
  <div class="btns"><button class="b-go" id="refresh">&#8635; Refresh</button><button class="b-NOBID" id="signout">Sign out</button></div></div>
  <div class="sec g">Ready for your verdict</div><div id="ready"></div>
  <div class="sec a">Awaiting gate &#8212; not ready for a verdict</div><div id="await"></div>
@@ -144,7 +144,9 @@ async function load(){
   try{ var j=await api("rows"); ROWS=j.rows||[]; $("who").textContent="Signed in as "+j.email+". Data is live from BEDROCK on every load and Refresh."; render(); preselect(); }
   catch(e){ if(e.code==="not_danny"){ await sb.auth.signOut(); show(false) } err(e.message||String(e)) }
 }
-function matches(r,f){ if(!f)return true; f=f.toLowerCase(); return [r.project_title,r.state,r.county,r.owner,r.company_name,r.pipeline_status].join(" ").toLowerCase().indexOf(f)>=0 }
+function matches(r,f){ if(!f)return true; f=f.trim().toLowerCase(); if(!f)return true;
+  if(/^#?\d+$/.test(f)) { var n=f.replace("#",""); if(String(r.id)===n) return true }
+  return ["#"+r.id,r.source_id,r.dodge_number,r.project_title,r.state,r.county,r.owner,r.company_name,r.pipeline_status].join(" ").toLowerCase().indexOf(f)>=0 }
 function chip(t,k){return '<span class="pill p-'+k+'">'+E(t)+'</span>'}
 function head(r){
   var t=r.plan_review_link&&/^https?:/i.test(r.plan_review_link)?'<a href="'+E(r.plan_review_link)+'">'+E(r.project_title||"(untitled)")+'</a>':'<b>'+E(r.project_title||"(untitled)")+'</b>';
@@ -181,6 +183,8 @@ function render(){
     return '<div class="row" id="r'+r.id+'">'+head(r)+meta(r)+'<div class="l">'+chip(a.s,a.k==="grn"?"grn":a.k==="red"?"red":"amb")+(r.fetch_date?'<span class="sm mut">fetched '+E(r.fetch_date)+'</span>':'')+'</div>'+
       '<div class="l mut">Missing: '+E(missingOf(r,a))+' \u00b7 Next: <em>'+E(nextAction(a))+'</em></div>'+docs(r)+note(r)+
       (a.pre?buttons(r,["PURSUIT","CLOSED LOST"])+'<div class="sm mut">'+(a.quote?"Quote request: price it from the email scope, or chase/close.":"Pre-procurement: BID / NO-BID wait for documents")+'</div>':'<div class="sm mut">Verdict: after gate</div>')+'</div>'}).join(""):'<div class="row l mut"><em>None.</em></div>';
+  if(PRE.row){ var hl=$("r"+PRE.row); if(hl) hl.classList.add("hl"); }
+
 }
 function openPanel(id,v){
   var r=ROWS.filter(function(x){return String(x.id)===String(id)})[0]; if(!r){err("Row #"+id+" is not on the board any more (verdict already set or status changed). Refresh."); return}
@@ -202,7 +206,22 @@ async function commit(id,v,btn){
     if(PRE.row){history.replaceState(null,"",HOME); PRE={}}
   }catch(e){ for(var j=0;j<all.length;j++) all[j].disabled=false; err((e.code?e.code+": ":"")+(e.message||e)); toast(e.message||"Error",true) }
 }
-function preselect(){ if(!PRE.row||!PRE.v) return; var v=PRE.v.toUpperCase().replace(/-/g," "); if(VB.map(function(b){return b[0]}).indexOf(v)<0){err("Unknown verdict in link: "+PRE.v);return} openPanel(PRE.row,v); PRE.v=null }
+function preselect(){
+  if(!PRE.row) return;
+  var id=String(PRE.row);
+  var r=ROWS.filter(function(x){return String(x.id)===id})[0];
+  if(!r){ err("Row #"+id+" is not on the board any more (verdict already set or status changed). Refresh."); return }
+  if(!$("r"+id)){ $("filter").value=id; render(); }
+  var el=$("r"+id);
+  if(el){ el.classList.add("hl"); el.scrollIntoView({behavior:"smooth",block:"center"}); }
+  if(PRE.v){
+    var v=PRE.v.toUpperCase().replace(/-/g," ");
+    if(VB.map(function(b){return b[0]}).indexOf(v)<0){ err("Unknown verdict in link: "+PRE.v); return }
+    if($("p"+id)) openPanel(id,v);
+    else err("Row #"+id+": "+v+" is not offered for this row (BID / NO-BID wait for the gate).");
+    PRE.v=null;
+  }
+}
 document.addEventListener("click",function(ev){
   var b=ev.target.closest("[data-v],[data-go],[data-cancel],[data-more],[data-copy]"); if(!b) return;
   if(b.dataset.more){ev.preventDefault(); var n=$("n"+b.dataset.more); var c=n.classList.toggle("clamp"); b.textContent=c?"Show more":"Show less"; return}
